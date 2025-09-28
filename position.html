@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>경고 — Unauthorized Access Detected</title>
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,'Noto Sans KR',sans-serif;background:#111;color:#eee;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px}
+    .card{max-width:900px;background:linear-gradient(180deg,#131313 0,#0d0d0d 100%);border:1px solid #222;padding:22px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.6)}
+    h1{margin:0 0 8px;color:#ffcc00}
+    small{color:#aeb0b4}
+    table{width:100%;margin-top:14px;border-collapse:collapse}
+    td{padding:8px;border-top:1px dashed #222}
+    .key{width:28%;color:#cfcfcf}
+    .val{color:#fff;word-break:break-word}
+    .btn{display:inline-block;margin-top:14px;padding:8px 12px;border-radius:8px;background:#ff5f57;color:#111;text-decoration:none;font-weight:600}
+    .notice{margin-top:10px;color:#c9c9c9;font-size:13px}
+    pre{background:#000;border-radius:6px;padding:10px;color:#bcd;font-size:13px;overflow:auto}
+  </style>
+</head>
+<body>
+  <div class="card" role="main" aria-live="polite">
+    <h1>주의 — 무단 수집 활동이 감지되었습니다</h1>
+    <small>이 페이지는 소유자에 의해 기록 및 모니터링됩니다. 계속하려면 소유자에게 문의하세요.</small>
+
+    <table id="info">
+      <tr><td class="key">접속시간 (UTC)</td><td class="val" id="time">로딩 중...</td></tr>
+      <tr><td class="key">공용 IP</td><td class="val" id="ip">로딩 중...</td></tr>
+      <tr><td class="key">User-Agent</td><td class="val" id="ua">로딩 중...</td></tr>
+      <tr><td class="key">레퍼러(이전 페이지)</td><td class="val" id="ref">로딩 중...</td></tr>
+      <tr><td class="key">언어</td><td class="val" id="lang">로딩 중...</td></tr>
+      <tr><td class="key">화면 해상도</td><td class="val" id="screen">로딩 중...</td></tr>
+      <tr><td class="key">타임존</td><td class="val" id="tz">로딩 중...</td></tr>
+      <tr><td class="key">쿠키 사용 가능</td><td class="val" id="cookies">로딩 중...</td></tr>
+      <tr><td class="key">Do Not Track</td><td class="val" id="dnt">로딩 중...</td></tr>
+      <tr><td class="key">추가 이벤트</td><td class="val" id="events">누른 버튼 없음</td></tr>
+    </table>
+
+    <a class="btn" id="reportBtn" href="#" role="button">서버에 기록(로그 전송)</a>
+    <div class="notice">
+      수집 항목: 공용 IP, 요청 메타데이터(User-Agent, Referrer 등), 클라이언트 환경(언어/해상도/타임존). <br>
+      본 데이터는 사이트 보호 및 남용 조사 목적에 한해 저장됩니다.
+    </div>
+
+    <pre id="raw" aria-hidden="true"></pre>
+  </div>
+
+<script>
+(async function () {
+  // 기본 수집 정보
+  const now = new Date();
+  const info = {
+    time_utc: now.toISOString(),
+    userAgent: navigator.userAgent || null,
+    language: navigator.language || navigator.userLanguage || null,
+    screen: (screen?.width && screen?.height) ? `${screen.width}×${screen.height}` : null,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || null,
+    cookiesEnabled: navigator.cookieEnabled,
+    doNotTrack: navigator.doNotTrack || navigator.msDoNotTrack || window.doNotTrack || null,
+    referrer: document.referrer || null,
+    events: []
+  };
+
+  // 표시 함수
+  const set = (id, v) => document.getElementById(id).textContent = v ?? '알 수 없음';
+
+  set('time', info.time_utc);
+  set('ua', info.userAgent);
+  set('lang', info.language);
+  set('screen', info.screen);
+  set('tz', info.timezone);
+  set('cookies', info.cookiesEnabled ? '허용' : '차단/불확실');
+  set('dnt', info.doNotTrack ? info.doNotTrack : '없음');
+  set('ref', info.referrer || '직접 접속/없음');
+
+  // 공용 IP 가져오기 (외부 서비스 사용)
+  try {
+    const r = await fetch('https://api.ipify.org?format=json', {cache: 'no-store'});
+    if (r.ok) {
+      const j = await r.json();
+      info.publicIp = j.ip;
+      set('ip', j.ip);
+    } else {
+      set('ip', '조회 불가');
+    }
+  } catch(e) {
+    set('ip', '조회 실패');
+  }
+
+  // 이벤트 예시(스크린샷/클릭 같은 간단한 행위 추적)
+  const eventsEl = document.getElementById('events');
+  function noteEvent(name, detail){
+    const t = new Date().toISOString();
+    info.events.push({t,name,detail});
+    eventsEl.textContent = info.events.map(e=>`${e.t} — ${e.name} ${e.detail?('('+e.detail+')'):''}`).join('\\n');
+    document.getElementById('raw').textContent = JSON.stringify(info, null, 2);
+  }
+
+  // 버튼 클릭(서버로 전송)
+  const btn = document.getElementById('reportBtn');
+  btn.addEventListener('click', async (ev) => {
+    ev.preventDefault();
+    noteEvent('report_clicked');
+    // 서버로 로그 전송. 서버엔 IP가 요청 헤더에서 추출되어 기록되어야 함.
+    try {
+      const resp = await fetch('/log', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify(info),
+        keepalive: true
+      });
+      if (resp.ok) {
+        noteEvent('server_logged', await resp.text());
+        alert('서버에 기록되었습니다.');
+      } else {
+        noteEvent('server_error', resp.status);
+        alert('서버 기록 실패: '+resp.status);
+      }
+    } catch(err) {
+      noteEvent('server_exception', String(err));
+      alert('서버와 통신할 수 없습니다.');
+    }
+  });
+
+  // display raw initially
+  document.getElementById('raw').textContent = JSON.stringify(info, null, 2);
+})();
+</script>
+</body>
+</html>
